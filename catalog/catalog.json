@@ -10825,5 +10825,35 @@
     "height": 30,
     "category": "logic",
     "isMultiLine": false
+  },
+  "toggleOnOff": {
+    "type": "toggleOnOff",
+    "file": "toggle_on.svg",
+    "width": 108,
+    "height": 32,
+    "category": "game",
+    "isMultiLine": false,
+    "alias": true,
+    "note": "Per-token alias: resolves to toggle_on.svg or toggle_off.svg"
+  },
+  "toggleWinLose": {
+    "type": "toggleWinLose",
+    "file": "toggle_win.svg",
+    "width": 108,
+    "height": 32,
+    "category": "game",
+    "isMultiLine": false,
+    "alias": true,
+    "note": "Per-token alias: resolves to toggle_win.svg or toggle_lose.svg"
+  },
+  "isolated_pill": {
+    "type": "isolated_pill",
+    "file": "property_pill.svg",
+    "width": 84,
+    "height": 30,
+    "category": "common",
+    "isMultiLine": false,
+    "alias": true,
+    "note": "Per-token alias: resolves to property_pill.svg with category theming"
   }
 }

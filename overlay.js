@@ -326,7 +326,8 @@
     miniMenu: ['#36b58b', '#298868', 6],
     functions: ['#1446a0', '#0f3578', 6],
     console: ['#002050', '#00183c', 6],
-    sprites: ['#4b7bec', '#385cb1', 6]
+    sprites: ['#4b7bec', '#385cb1', 6],
+    variables: ['#ec3b59', '#b12c43', 6]
   };
 
   // ---------------------------------------------------------------------------
@@ -1420,9 +1421,11 @@
     // Known sprite properties ([lifespan], [x], [vx]...) are never function names even when the step mentions functions.
     const ctxCatPre = getContextCategory(cleanFlat, ctx, overall, trimmedOrig);
     const isSpritePropName = ctxCatPre === 'sprites';
+    const escId = cleanFlat.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const funcNamedHere = new RegExp('function\\s+(?:named|called)\\s+[\\[\\(]?' + escId + '[\\]\\)]?\\b', 'i');
     if (/^(?:makeEnemy|makeCoin|createBubbles)$/i.test(cleanFlat)
       || funcNamedAfter
-      || (!isSpritePropName && trimmedOrig.startsWith('[') && !RESERVED_NON_FUNC.test(cleanFlat) && /function\s+(?:named|called)\s+/i.test(ctx.localText || stepText || '') && /^[a-z][a-zA-Z0-9_]+$/.test(cleanFlat))) {
+      || (!isSpritePropName && trimmedOrig.startsWith('[') && !RESERVED_NON_FUNC.test(cleanFlat) && funcNamedHere.test((ctx.localText || '') + ' ' + (stepText || '') + ' ' + overall) && /^[a-z][a-zA-Z0-9_]+$/.test(cleanFlat))) {
       const isCall = /\bcall\b/i.test(ctx.sentenceText || '') || /^\s*function\s+(?:is\s+|gets\s+|will\s+be\s+)?(?:called|run|runs|executed)/i.test(localAfterText || '');
       return {
         rule: { id: isCall ? 'function_call' : 'function_definition', category: 'functions' },
@@ -1432,9 +1435,9 @@
     }
 
     // Parenthesized lowercase identifier -> plain variable / parameter reporter oval, e.g. (name), (speed), (column), (coin).
-    // Known property/direction/effect words are left to the dropdown logic below.
+    // Known property/direction/effect/block words are left to lookup rules & dropdown logic below.
     if (trimmedOrig.startsWith('(') && /^[a-z][a-zA-Z0-9_]*$/.test(cleanFlat)
-      && !/^(?:true|false|yes|no|win|lose|on|off|not|and|or|null|undefined|score|life|countdown|random|then|else|bpm|px|pixels|degrees|radians|seconds|secs|sec|ms|hz|optional|default)$/i.test(cleanFlat)
+      && !/^(?:true|false|yes|no|win|lose|on|off|not|and|or|null|undefined|score|life|countdown|random|then|else|bpm|px|pixels|degrees|radians|seconds|secs|sec|ms|hz|optional|default|join|pause|repeat|forever|while|if|break|continue|return|say|splash|destroy|call)$/i.test(cleanFlat)
       && !ctxCatPre) {
       return {
         rule: { id: 'variable_reporter_bubble', category: 'variables' },
@@ -1444,26 +1447,29 @@
     }
 
     // Variable references (keep score and life as magenta Info hudScore/hudLife blocks)
-    if (!/^(?:score|life)$/i.test(cleanFlat)) {
+    if (!/^(?:score|life)$/i.test(cleanFlat) && !ctxCatPre) {
       const esc = cleanFlat.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-      const varRegex = new RegExp('(?:variable\\s+[\\[\\(]?' + esc + '[\\]\\)]?|[\\[\\(]?' + esc + '[\\]\\)]?\\s+variable)', 'i');
-      const isExplicitVariable = varRegex.test(stepText || '');
+      const varRegex = new RegExp('(?:variable(?:\\s+(?:named|called)|.{0,45}?\\b(?:named|name\\s+it|called))?\\s+[\\[\\(]?' + esc + '[\\]\\)]?|[\\[\\(]?' + esc + '[\\]\\)]?\\s+variable)', 'i');
+      const fullVarScope = (stepText || '') + ' ' + (overall || '');
+      const isReservedNonVar = /^(?:true|false|yes|no|win|lose|on|off|not|and|or|null|undefined|random|then|else|join|if|else\s+if|forever|repeat|while|pause|break|continue|return|say|splash|destroy|call|variable|block)$/i.test(cleanFlat);
+      const isExplicitVariable = !isReservedNonVar && varRegex.test(fullVarScope);
       const isCamelCaseVar = /^[a-z][a-z0-9]*(?:[A-Z][a-z0-9]*)+$/.test(cleanFlat);
       const isParenSpriteArg = /^sprite$/i.test(cleanFlat) && trimmedOrig.startsWith('(');
-      const isKnownVarPattern = isParenSpriteArg || isCamelCaseVar || /^(?:mySprite|otherSprite|projectile|statusbar|item|index|value|list|tilemap\d+|magicLevel|question|columnNumber|hiddenFossils|foundFossils|seaweedList|seaweedSprite|fishSprite|archaeologist|snack|color|level|picture|location|myEnemy|customerSprite|burgerMaker|burgerProjectile|customerList|[a-zA-Z_][a-zA-Z0-9_]*(?:Sprite|List|Location|Tile|Number|Count|Speed|Level))$/i.test(cleanFlat);
+      const isKnownVarPattern = isParenSpriteArg || isCamelCaseVar || /^(?:mySprite|otherSprite|projectile|statusbar|item|index|value|list|tilemap\d+|magicLevel|question|columnNumber|invincible|powerUp|snakesStomped|startingColumn|bridgeLength|userIndex|userindex|userResponseList|arrayNum|currentArray|hiddenFossils|foundFossils|seaweedList|seaweedSprite|fishSprite|archaeologist|snack|color|level|picture|location|myEnemy|customerSprite|burgerMaker|burgerProjectile|customerList|[a-zA-Z_][a-zA-Z0-9_]*(?:Sprite|List|Location|Tile|Number|Count|Speed|Level))$/i.test(cleanFlat);
 
       if (isExplicitVariable || (isKnownVarPattern && !cleanFlat.includes(' '))) {
-        if (trimmedOrig.startsWith('(')) {
+        const isDropdownCtx = trimmedOrig.startsWith('[') && /\b(?:drop\s*down|dropdown|select\b.*\bfrom\b)/i.test((ctx.sentenceText || '') + ' ' + (localAfterText || ''));
+        if (isDropdownCtx) {
           return {
-            rule: { id: 'variable_reporter_bubble', category: 'variables' },
-            template: 'variable_reporter_bubble',
-            params: { varName: cleanFlat }
+            rule: { id: 'variable_dropdown', category: 'variables' },
+            template: 'isolated_pill',
+            params: { prop: cleanFlat, pillCategory: 'variables' }
           };
         }
         return {
-          rule: { id: 'variable_dropdown', category: 'variables' },
-          template: 'isolated_pill',
-          params: { prop: cleanFlat, pillCategory: 'variables' }
+          rule: { id: 'variable_reporter_bubble', category: 'variables' },
+          template: 'variable_reporter_bubble',
+          params: { varName: cleanFlat }
         };
       }
     }
@@ -1585,9 +1591,13 @@
           delete params.effect;
         }
 
+        const outTemplate = (rule.template === 'variables_set_number' && params.varName)
+          ? 'variables_set__5'
+          : rule.template;
+
         return {
           rule,
-          template: rule.template,
+          template: outTemplate,
           params
         };
       }

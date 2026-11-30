@@ -1166,6 +1166,14 @@
       }
     },
     {
+      "id": "text_join",
+      "category": "text",
+      "pattern": "^join(?:\\s+.*)?$",
+      "template": "text_join",
+      "blockType": "text_join",
+      "params": {}
+    },
+    {
       "id": "loops_for_element",
       "category": "loops",
       "pattern": "^(?:for\\s+element$|for(?:\\s+(?:element|[\\[\\(]?([a-zA-Z0-9_]+)[\\]\\)]?))?\\s+of(?:\\s+(?:list|[\\[\\(]?([a-zA-Z0-9_]+)[\\]\\)]?))?)",
