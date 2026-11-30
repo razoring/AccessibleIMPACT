@@ -4,17 +4,17 @@
 chrome.runtime.onMessage.addListener((req, sender, sendResponse) => {
   if (!req) return;
 
-  if (req.action === 'rendererReady') {
+  if (req.action === 'rendererReady' || req.action === 'requestLayoutConfig' || req.action === 'simMetrics') {
     const tabId = sender.tab && sender.tab.id;
     if (tabId != null) {
-      chrome.tabs.sendMessage(tabId, { action: 'rendererReady' }, () => {
+      chrome.tabs.sendMessage(tabId, req, { frameId: 0 }, () => {
         if (chrome.runtime.lastError) {}
       });
     }
     return;
   }
 
-  if (req.action !== 'renderToken') return;
+  if (req.action !== 'renderToken' && req.action !== 'syncLayout') return;
 
   const tabId = sender.tab && sender.tab.id;
   if (tabId == null) {

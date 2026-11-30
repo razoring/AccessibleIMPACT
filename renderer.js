@@ -46,13 +46,115 @@
     });
   }
 
+  let layoutEnabled = false;
+  let lastReportedBottom = 0;
+  let metricsRaf = 0;
+
+  function ensureLayoutStyle() {
+    if (document.getElementById('aifx-makecode-layout')) return;
+    document.documentElement.classList.add('aifx-layout-disabled');
+    const style = document.createElement('style');
+    style.id = 'aifx-makecode-layout';
+    style.textContent = `
+      @media only screen and (min-width: 992px) {
+        html:not(.aifx-layout-disabled) #root:not(.collapsedEditorTools):not(.fullscreensim):not(.tutorialSimFullscreen):not(.sandbox) #simulator .editor-sidebar:not(.topInstructions),
+        html:not(.aifx-layout-disabled) #root:not(.collapsedEditorTools):not(.fullscreensim):not(.tutorialSimFullscreen):not(.sandbox) #downloadArea,
+        html:not(.aifx-layout-disabled) #root:not(.collapsedEditorTools):not(.fullscreensim):not(.tutorialSimFullscreen):not(.sandbox):not(.miniSim) #boardview.headless-sim {
+          width: var(--aifx-mc-sidebar-w, 416px) !important;
+          min-width: var(--aifx-mc-sidebar-w, 416px) !important;
+          max-width: var(--aifx-mc-sidebar-w, 416px) !important;
+        }
+        html:not(.aifx-layout-disabled) #root:not(.collapsedEditorTools):not(.fullscreensim):not(.tutorialSimFullscreen):not(.sandbox) #maineditor {
+          left: var(--aifx-mc-sidebar-w, 416px) !important;
+        }
+        html:not(.aifx-layout-disabled) #root.tabTutorial:not(.collapsedEditorTools):not(.fullscreensim):not(.greenscreen):not(.tutorialSimSidebar) #editortools {
+          width: calc(100% - var(--aifx-mc-sidebar-w, 416px)) !important;
+        }
+      }
+    `;
+    (document.head || document.documentElement).appendChild(style);
+  }
+
+  function scheduleSimMetrics() {
+    if (metricsRaf) cancelAnimationFrame(metricsRaf);
+    metricsRaf = requestAnimationFrame(() => {
+      metricsRaf = 0;
+      if (!layoutEnabled || window.innerWidth < 992) return;
+      const root = document.getElementById('root');
+      if (root && (root.classList.contains('fullscreensim') || root.classList.contains('collapsedEditorTools'))) return;
+      const target = document.querySelector('#simulator .editor-sidebar .simtoolbar')
+        || document.querySelector('#simulator .editor-sidebar .simframe')
+        || document.querySelector('#boardview.headless-sim .simtoolbar')
+        || document.querySelector('#boardview.headless-sim .simframe');
+      if (!target) return;
+      const rect = target.getBoundingClientRect();
+      if (rect.height <= 0 || rect.bottom <= 60) return;
+      const bottomPx = Math.round(rect.bottom);
+      if (bottomPx === lastReportedBottom) return;
+      lastReportedBottom = bottomPx;
+      try {
+        chrome.runtime.sendMessage({ action: 'simMetrics', simBottomPx: bottomPx });
+      } catch (e) { }
+    });
+  }
+
+  function applyLayoutSync(enabled, sidebarWidthPx) {
+    ensureLayoutStyle();
+    layoutEnabled = !!enabled;
+    if (sidebarWidthPx && sidebarWidthPx > 200) {
+      document.documentElement.style.setProperty('--aifx-mc-sidebar-w', sidebarWidthPx + 'px');
+    }
+    if (layoutEnabled) {
+      document.documentElement.classList.remove('aifx-layout-disabled');
+    } else {
+      document.documentElement.classList.add('aifx-layout-disabled');
+    }
+    lastReportedBottom = 0;
+    window.postMessage({ action: 'AIFX_RESIZE_WORKSPACE' }, '*');
+    scheduleSimMetrics();
+    setTimeout(scheduleSimMetrics, 180);
+  }
+
+  ensureLayoutStyle();
+  if (typeof ResizeObserver !== 'undefined') {
+    const ro = new ResizeObserver(() => scheduleSimMetrics());
+    ro.observe(document.documentElement);
+    const attachSimObserver = () => {
+      const sim = document.getElementById('simulator') || document.getElementById('boardview');
+      if (sim) {
+        ro.observe(sim);
+        scheduleSimMetrics();
+        return true;
+      }
+      return false;
+    };
+    if (!attachSimObserver()) {
+      const mo = new MutationObserver(() => {
+        if (attachSimObserver()) mo.disconnect();
+      });
+      mo.observe(document.documentElement, { childList: true, subtree: true });
+    }
+  }
+
   chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
-    if (!request || request.action !== 'renderToken') return;
+    if (!request) return;
+    if (request.action === 'syncLayout') {
+      applyLayoutSync(request.enabled, request.sidebarWidthPx);
+      sendResponse({ ok: true });
+      return;
+    }
+    if (request.action !== 'renderToken') return;
     requestBlockRender(request.token || '')
       .then(res => sendResponse(res || { svg: null }))
       .catch(err => sendResponse({ svg: null, err: String(err) }));
     return true; // async
   });
+
+  if (window.parent !== window) {
+    try {
+      chrome.runtime.sendMessage({ action: 'requestLayoutConfig' });
+    } catch (e) { }
+  }
 
   console.info('[AIFX renderer] bridge initialized');
 })();

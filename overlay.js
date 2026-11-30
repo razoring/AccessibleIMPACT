@@ -63,6 +63,10 @@
     return false;
   }
 
+  // Fixed width (px) for the left MakeCode simulator + IMPACT instruction column (stock MakeCode/IMPACT is 352px / 22rem).
+  // Tuned for small Dell Chromebooks (1366x768): 416px (26rem) adds +64px horizontal room for blocks while keeping ~795px+ for the Blockly editor.
+  const SIDEBAR_WIDTH_PX = 416;
+
   const INSTRUCTION_AREA_SELECTOR = 'app-step-information content, app-activity-requirements, app-activity-requirement-tab .requirements, app-activity-document-tab .document-list, [data-instruction], article, .lesson-content, .token-target-area';
 
   function healSplitTokens(area) {
@@ -1828,14 +1832,71 @@
     }
   } catch (e) { }
 
+  let lastSimBottomPx = 0;
+  let lastSyncedEnabled = null;
+
+  function updateInstructionHeightFromSim() {
+    if (!lastSimBottomPx || window.innerWidth < 992) return;
+    const iframe = document.querySelector('app-makecode-editor iframe');
+    const bottomBar = document.querySelector('app-activity-bottom-bar');
+    if (!iframe || !bottomBar) return;
+    const iframeTop = iframe.getBoundingClientRect().top;
+    const bottomTop = bottomBar.getBoundingClientRect().top;
+    if (bottomTop <= 0) return;
+    const availH = Math.round(bottomTop - (iframeTop + lastSimBottomPx + 12));
+    document.documentElement.style.setProperty('--aifx-tab-exact-h', Math.max(availH, 180) + 'px');
+  }
+
+  function pushLayoutToIframe(enabled) {
+    try {
+      if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.id) {
+        chrome.runtime.sendMessage({
+          action: 'syncLayout',
+          enabled: !!enabled,
+          sidebarWidthPx: SIDEBAR_WIDTH_PX
+        }, () => {
+          if (chrome.runtime.lastError) {}
+        });
+      }
+    } catch (e) { }
+  }
+
+  function syncLayoutState(forcePush) {
+    const enabled = !!(isAifxEnabled && isTargetBelt());
+    document.documentElement.style.setProperty('--aifx-sidebar-w', (SIDEBAR_WIDTH_PX + 0.5) + 'px');
+    document.documentElement.style.setProperty('--aifx-tab-vh-offset', Math.round(672 + (SIDEBAR_WIDTH_PX - 352) * 1.16) + 'px');
+    if (enabled) {
+      document.documentElement.classList.add('aifx-layout-active');
+      updateInstructionHeightFromSim();
+    } else {
+      document.documentElement.classList.remove('aifx-layout-active');
+      document.documentElement.style.removeProperty('--aifx-tab-exact-h');
+    }
+    if (forcePush || enabled !== lastSyncedEnabled) {
+      lastSyncedEnabled = enabled;
+      pushLayoutToIframe(enabled);
+    }
+  }
+
+  window.addEventListener('resize', () => {
+    if (lastSimBottomPx) updateInstructionHeightFromSim();
+  });
+
   // Listen for background announcement that renderer/iframe is ready
   try {
     if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.onMessage) {
       chrome.runtime.onMessage.addListener((msg) => {
-        if (msg && msg.action === 'rendererReady') {
+        if (!msg) return;
+        if (msg.action === 'rendererReady') {
+          syncLayoutState(true);
           applyCacheToPage();
           retryPendingTokens();
           scan();
+        } else if (msg.action === 'requestLayoutConfig') {
+          syncLayoutState(true);
+        } else if (msg.action === 'simMetrics' && typeof msg.simBottomPx === 'number') {
+          lastSimBottomPx = msg.simBottomPx;
+          updateInstructionHeightFromSim();
         }
       });
     }
@@ -1901,14 +1962,16 @@
         display: inline-block !important;
         vertical-align: middle !important;
         max-width: 100% !important;
-        margin: 1px 2px !important;
+        margin: 2px 2px !important;
         line-height: 1 !important;
+        box-sizing: border-box !important;
       }
       .aifx-rendered.aifx-inline svg {
         display: inline-block !important;
         vertical-align: middle !important;
         max-width: 100% !important;
         height: auto !important;
+        box-sizing: border-box !important;
         filter: drop-shadow(0 1px 2px rgba(0,0,0,0.15)) !important;
         transition: transform 0.15s ease !important;
       }
@@ -2023,6 +2086,7 @@
         display: block !important;
         max-width: 100% !important;
         height: auto !important;
+        box-sizing: border-box !important;
         filter: drop-shadow(0 2px 4px rgba(0,0,0,0.2)) !important;
         transition: transform 0.15s ease !important;
       }
@@ -2061,6 +2125,18 @@
       }
       .step {
         font-size: 21px !important;
+      }
+      @media only screen and (min-width: 992px) {
+        html.aifx-layout-active:not(.aifx-disabled) app-activity-bottom-bar .primary-section:has(app-makecode-tab-group) {
+          max-width: var(--aifx-sidebar-w, 416.5px) !important;
+          flex: 0 0 var(--aifx-sidebar-w, 416.5px) !important;
+        }
+        html.aifx-layout-active:not(.aifx-disabled) app-makecode-tab-group .tab-content {
+          min-width: var(--aifx-sidebar-w, 416.5px) !important;
+        }
+        html.aifx-layout-active:not(.aifx-disabled) app-makecode-tab-group.active:not(.full) .tab-content {
+          height: var(--aifx-tab-exact-h, max(calc(100vh - var(--aifx-tab-vh-offset, 746px)), 180px)) !important;
+        }
       }
     `;
     (document.head || document.documentElement).appendChild(style);
@@ -2140,23 +2216,25 @@
 
         if (isMultiLine) {
           svgEl.style.display = 'block';
-          const emScale = 1 / 22;
+          const emScale = 1 / 15;
           const naturalEmWidth = (actualSvgW * emScale).toFixed(2);
           svgEl.style.setProperty('width', `${naturalEmWidth}em`, 'important');
           svgEl.style.setProperty('max-width', '100%', 'important');
           svgEl.style.setProperty('height', 'auto', 'important');
+          svgEl.style.setProperty('aspect-ratio', `${actualSvgW} / ${actualSvgH}`, 'important');
         } else {
           svgEl.style.display = 'inline-block';
           svgEl.style.verticalAlign = 'middle';
           let emH;
-          if (actualSvgH <= 36) emH = 1.45;
-          else if (actualSvgH <= 52) emH = 1.85;
-          else if (actualSvgH <= 72) emH = 2.35;
-          else emH = actualSvgH / 24;
+          if (actualSvgH <= 36) emH = 1.75;
+          else if (actualSvgH <= 52) emH = 2.6;
+          else if (actualSvgH <= 72) emH = 3.4;
+          else emH = actualSvgH / 15;
           const emWidth = ((actualSvgW / actualSvgH) * emH).toFixed(2);
           svgEl.style.setProperty('width', `${emWidth}em`, 'important');
           svgEl.style.setProperty('max-width', '100%', 'important');
           svgEl.style.setProperty('height', 'auto', 'important');
+          svgEl.style.setProperty('aspect-ratio', `${actualSvgW} / ${actualSvgH}`, 'important');
         }
       }
     }
@@ -2536,6 +2614,7 @@
     } else {
       document.documentElement.classList.add('aifx-disabled');
     }
+    syncLayoutState(false);
   }
 
   function ensureToggleButton() {
@@ -2583,7 +2662,9 @@
       observer.disconnect();
       return;
     }
-    if (!isTargetBelt()) return;
+    const targetBelt = isTargetBelt();
+    syncLayoutState(false);
+    if (!targetBelt) return;
     // Disconnect observer temporarily to avoid self-triggering during DOM mutations
     observer.disconnect();
     try {

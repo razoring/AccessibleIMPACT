@@ -4294,18 +4294,34 @@
     return { svg: null, err: 'Failed to render block: ' + tokenText };
   }
 
+  function resizeMainWorkspace() {
+    try {
+      const B = blockly();
+      const main = B && B.getMainWorkspace ? B.getMainWorkspace() : null;
+      if (B && B.svgResize && main) B.svgResize(main);
+      window.dispatchEvent(new Event('resize'));
+    } catch (e) { }
+  }
+
   // Announce when toolchain is ready
   (async function announceWhenReady() {
     const tc = await waitForToolchain(30000);
     if (tc) {
       console.info('[AIFX in-page] Toolchain ready, announcing');
+      resizeMainWorkspace();
       window.postMessage({ action: 'AIFX_RENDERER_READY' }, '*');
     }
   })();
 
   // Listen for render requests dispatched from renderer.js
   window.addEventListener('message', (event) => {
-    if (!event.data || event.data.action !== 'AIFX_RENDER_BLOCK') return;
+    if (!event.data) return;
+    if (event.data.action === 'AIFX_RESIZE_WORKSPACE') {
+      resizeMainWorkspace();
+      requestAnimationFrame(resizeMainWorkspace);
+      return;
+    }
+    if (event.data.action !== 'AIFX_RENDER_BLOCK') return;
     const { id, token } = event.data;
 
     renderToken(token || '')
