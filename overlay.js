@@ -206,10 +206,17 @@
     return (w > 6 && w < 14) ? w : 9.6;
   })();
 
+  function safeGetUrl(relPath) {
+    try {
+      if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.id && chrome.runtime.getURL) {
+        return chrome.runtime.getURL(relPath);
+      }
+    } catch (_) {}
+    return './' + relPath;
+  }
+
   // The same dropdown-arrow image MakeCode uses inside every field (so pills match real blocks)
-  const DROPDOWN_ARROW_URL = (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.getURL)
-    ? chrome.runtime.getURL('catalog/dropdown_arrow.svg')
-    : './catalog/dropdown_arrow.svg';
+  const DROPDOWN_ARROW_URL = safeGetUrl('catalog/dropdown_arrow.svg');
   function dropdownArrowImage(x, y) {
     return '<image width="12" height="12" x="' + x + '" y="' + y + '" xlink:href="' + DROPDOWN_ARROW_URL + '" href="' + DROPDOWN_ARROW_URL + '"/>';
   }
@@ -2541,9 +2548,7 @@
     btn.id = 'aifx-toggle-container';
     btn.className = 'mode-aifx-toggle' + (isAifxEnabled ? '' : ' aifx-off');
     btn.setAttribute('title', isAifxEnabled ? 'Disable block graphics' : 'Enable block graphics');
-    const codeIconUrl = (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.getURL)
-      ? chrome.runtime.getURL('catalog/code_icon.svg')
-      : './catalog/code_icon.svg';
+    const codeIconUrl = safeGetUrl('catalog/code_icon.svg');
     btn.innerHTML = `
       <span>
         <img src="${codeIconUrl}" width="20" height="20" alt="Toggle blocks" style="display:block;" />
@@ -2574,6 +2579,10 @@
 
 
   function scan() {
+    if (typeof chrome !== 'undefined' && chrome.runtime && !chrome.runtime.id) {
+      observer.disconnect();
+      return;
+    }
     if (!isTargetBelt()) return;
     // Disconnect observer temporarily to avoid self-triggering during DOM mutations
     observer.disconnect();
