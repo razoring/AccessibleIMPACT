@@ -77,11 +77,11 @@
     {
       "id": "logic_compare_standalone",
       "category": "logic",
-      "pattern": "^(?:>|<|>=|<=|==|!=|=)$",
-      "template": "logic_compare",
+      "pattern": "^(==|!=|<=|>=|=<|=>|≤|≥|≠|<|>|=)$",
+      "template": "logic_compare_lt",
       "blockType": "logic_compare",
       "params": {
-        "op": ""
+        "op": 1
       }
     },
     {
@@ -273,7 +273,7 @@
     {
       "id": "sprites_prop_set",
       "category": "sprites",
-      "pattern": "^set\\s+(?:sprite|[\\[\\(]?([a-zA-Z0-9_]+)[\\]\\)]?)\\s+[\\[\\(]?(velocity\\s*[xy]|vx\\s*\\(velocity\\s*x\\)|vy\\s*\\(velocity\\s*y\\)|ax\\s*\\(acceleration\\s*x\\)|ay\\s*\\(acceleration\\s*y\\)|sx\\s*\\(scale\\s*x\\)|sy\\s*\\(scale\\s*y\\)|vx|vy|ax|ay|fx|fy|sx|sy|rotation|degrees|radians|z|scale|lifespan|x|y)[\\]\\)]?(?:\\s+to)?(?:\\s+[\\[\\(]?([\\d-]+)[\\]\\)]?)?$",
+      "pattern": "^set\\s+(?:sprite|[\\[\\(]?([a-zA-Z0-9_]+)[\\]\\)]?)\\s+[\\[\\(]?(velocity\\s*[xy]|vx\\s*\\(?velocity\\s*x\\)?|vy\\s*\\(?velocity\\s*y\\)?|ax\\s*\\(?acceleration\\s*x\\)?|ay\\s*\\(?acceleration\\s*y\\)?|fx\\s*\\(?friction\\s*x\\)?|fy\\s*\\(?friction\\s*y\\)?|sx\\s*\\(?scale\\s*x\\)?|sy\\s*\\(?scale\\s*y\\)?|rotation\\s*\\(?radians\\)?|rotation\\s*\\(?degrees\\)?|z\\s*\\(?depth\\)?|vx|vy|ax|ay|fx|fy|sx|sy|rotation|degrees|radians|z|scale|lifespan|width|height|left|right|top|bottom|x|y)[\\]\\)]?(?:\\s+to)?(?:\\s+[\\[\\(]?([\\d-]+)[\\]\\)]?)?$",
       "template": "Sprite_blockCombine_set",
       "blockType": "Sprite_blockCombine_set",
       "params": {
@@ -285,7 +285,7 @@
     {
       "id": "sprites_prop_change",
       "category": "sprites",
-      "pattern": "^change\\s+(?:sprite|[\\[\\(]?([a-zA-Z0-9_]+)[\\]\\)]?)\\s+[\\[\\(]?(velocity\\s*[xy]|vx\\s*\\(velocity\\s*x\\)|vy\\s*\\(velocity\\s*y\\)|ax\\s*\\(acceleration\\s*x\\)|ay\\s*\\(acceleration\\s*y\\)|sx\\s*\\(scale\\s*x\\)|sy\\s*\\(scale\\s*y\\)|vx|vy|ax|ay|fx|fy|sx|sy|rotation|degrees|radians|z|scale|lifespan|x|y)[\\]\\)]?(?:\\s+by)?(?:\\s+[\\[\\(]?([\\d-]+)[\\]\\)]?)?$",
+      "pattern": "^change\\s+(?:sprite|[\\[\\(]?([a-zA-Z0-9_]+)[\\]\\)]?)\\s+[\\[\\(]?(velocity\\s*[xy]|vx\\s*\\(?velocity\\s*x\\)?|vy\\s*\\(?velocity\\s*y\\)?|ax\\s*\\(?acceleration\\s*x\\)?|ay\\s*\\(?acceleration\\s*y\\)?|fx\\s*\\(?friction\\s*x\\)?|fy\\s*\\(?friction\\s*y\\)?|sx\\s*\\(?scale\\s*x\\)?|sy\\s*\\(?scale\\s*y\\)?|rotation\\s*\\(?radians\\)?|rotation\\s*\\(?degrees\\)?|z\\s*\\(?depth\\)?|vx|vy|ax|ay|fx|fy|sx|sy|rotation|degrees|radians|z|scale|lifespan|width|height|left|right|top|bottom|x|y)[\\]\\)]?(?:\\s+by)?(?:\\s+[\\[\\(]?([\\d-]+)[\\]\\)]?)?$",
       "template": "Sprite_blockCombine_change",
       "blockType": "Sprite_blockCombine_change",
       "params": {
@@ -297,7 +297,7 @@
     {
       "id": "sprites_prop_get",
       "category": "sprites",
-      "pattern": "^(?:(?:mySprite|sprite|[\\[\\(]?[a-zA-Z0-9_]+[\\]\\)]?)\\s+)?(velocity\\s*[xy]|vx|vy|ax|ay|x|y|scale|lifespan)$",
+      "pattern": "^(?:(?:mySprite|sprite|[\\[\\(]?[a-zA-Z0-9_]+[\\]\\)]?)\\s+)?(velocity\\s*[xy]|vx\\s*\\(?velocity\\s*x\\)?|vy\\s*\\(?velocity\\s*y\\)?|ax\\s*\\(?acceleration\\s*x\\)?|ay\\s*\\(?acceleration\\s*y\\)?|fx\\s*\\(?friction\\s*x\\)?|fy\\s*\\(?friction\\s*y\\)?|sx\\s*\\(?scale\\s*x\\)?|sy\\s*\\(?scale\\s*y\\)?|rotation\\s*\\(?radians\\)?|rotation\\s*\\(?degrees\\)?|z\\s*\\(?depth\\)?|vx|vy|ax|ay|fx|fy|sx|sy|rotation|degrees|radians|z|scale|lifespan|width|height|left|right|top|bottom|x|y)$",
       "template": "Sprite_blockCombine_get",
       "blockType": "Sprite_blockCombine_get",
       "params": {
@@ -1084,8 +1084,8 @@
     {
       "id": "math_arithmetic_multiply_x",
       "category": "math",
-      "pattern": "^\\(?\\s*([\\d.]+)\\s+[x×]\\s+([\\d.]+)\\s*\\)?$",
-      "template": "math_arithmetic_multiply",
+      "pattern": "^\\(?\\s*([\\d.]+)\\s*[x×]\\s*([\\d.]+)\\s*\\)?$",
+      "template": "math_arithmetic",
       "blockType": "math_arithmetic",
       "params": {
         "left": 1,
@@ -1096,8 +1096,8 @@
     {
       "id": "math_arithmetic",
       "category": "math",
-      "pattern": "^\\(?\\s*([\\w\\d.]+)\\s*([\\+\\-\\*/×]|\\*\\*)\\s*([\\w\\d.]+)\\s*\\)?$",
-      "template": "math_arithmetic_add",
+      "pattern": "^\\(?\\s*([\\w\\d.]+)\\s*([\\+\\-\\*/×÷]|\\*\\*)\\s*([\\w\\d.]+)\\s*\\)?$",
+      "template": "math_arithmetic",
       "blockType": "math_arithmetic",
       "params": {
         "left": 1,

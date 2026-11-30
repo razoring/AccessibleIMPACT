@@ -63,9 +63,11 @@
     return false;
   }
 
+  const INSTRUCTION_AREA_SELECTOR = 'app-step-information content, app-activity-requirements, app-activity-requirement-tab .requirements, app-activity-document-tab .document-list, [data-instruction], article, .lesson-content, .token-target-area';
+
   function healSplitTokens(area) {
     if (!area) return;
-    const targets = area.querySelectorAll('p, div, li');
+    const targets = area.querySelectorAll('p, div, li, span.requirement-text, span.checkbox-button__label');
     const list = targets.length ? Array.from(targets) : [area];
     for (const el of list) {
       const old = el.innerHTML;
@@ -89,7 +91,7 @@
     }
 
     // Balanced DOM text-node pass: heals nested tokens split across <span>, <strong>, <em>, etc.
-    for (const blockEl of area.querySelectorAll('p, li')) {
+    for (const blockEl of area.querySelectorAll('p, li, .requirement, .hint, .document-content')) {
       for (let pass = 0; pass < 6; pass++) {
         const walker = document.createTreeWalker(blockEl, NodeFilter.SHOW_TEXT, {
           acceptNode(n) {
@@ -578,7 +580,7 @@
     let opVal = want('op');
     if (opVal) {
       opVal = String(opVal).replace(/[()]/g, '').trim();
-      const opNorm = { '>=': '\u2265', '=>': '\u2265', '<=': '\u2264', '=<': '\u2264', '!=': '\u2260', '==': '=', '*': '\u00d7', 'x': '\u00d7' };
+      const opNorm = { '>=': '\u2265', '=>': '\u2265', '<=': '\u2264', '=<': '\u2264', '!=': '\u2260', '==': '=', '*': '\u00d7', 'x': '\u00d7', 'X': '\u00d7', '\u00f7': '/' };
       opVal = opNorm[opVal] || opVal;
       pushEdit(fields.find(f => f.name === 'OP' || (f.kind === 'dropdown' && ['=', '+', '-', '/', '\u00d7', '*', '<', '>', '!=', '\u2260', '%', '\u2264', '\u2265'].includes(f.value))), opVal);
     }
@@ -1055,11 +1057,11 @@
   }
 
   function extractSpanContext(span) {
-    const stepArea = (span && span.closest('app-step-information, [data-instruction], article, .lesson-content, .token-target-area')) || document.body;
+    const stepArea = (span && span.closest('app-step-information, .requirement, .document, app-activity-requirements, app-activity-requirement-tab, app-activity-document-tab, [data-instruction], article, .lesson-content, .token-target-area')) || document.body;
     const stepText = getCleanNodeText(stepArea).toLowerCase();
     const overallText = (document.body ? document.body.textContent : '').toLowerCase();
 
-    const localEl = (span && span.closest('p, li')) || stepArea;
+    const localEl = (span && span.closest('p, li, .requirement, .checkbox-button__label, .document-content, .hint')) || stepArea;
     let beforeLocal = '';
     let afterLocal = '';
     let seenSpan = false;
@@ -1245,7 +1247,7 @@
       ]);
       return hit || 'sprites';
     }
-    if (/^(?:vx|vy|ax|ay|lifespan|z|scale|sx|sy|fx|fy|rotation|vx\s*\(?velocity\s*x\)?|vy\s*\(?velocity\s*y\)?|ax\s*\(?acceleration\s*x\)?|ay\s*\(?acceleration\s*y\)?|fx\s*\(?friction\s*x\)?|fy\s*\(?friction\s*y\)?|sx\s*\(?scale\s*x\)?|sy\s*\(?scale\s*y\)?|z\s*\(?depth\)?)$/i.test(cleanFlat)) {
+    if (/^(?:vx|vy|ax|ay|lifespan|z|scale|sx|sy|fx|fy|rotation|vx\s*\(?velocity\s*x\)?|vy\s*\(?velocity\s*y\)?|ax\s*\(?acceleration\s*x\)?|ay\s*\(?acceleration\s*y\)?|fx\s*\(?friction\s*x\)?|fy\s*\(?friction\s*y\)?|sx\s*\(?scale\s*x\)?|sy\s*\(?scale\s*y\)?|rotation\s*\(?radians\)?|rotation\s*\(?degrees\)?|z\s*\(?depth\)?)$/i.test(cleanFlat)) {
       return 'sprites';
     }
 
@@ -1409,8 +1411,8 @@
       const compNorm = { '>=': '\u2265', '=>': '\u2265', '<=': '\u2264', '=<': '\u2264', '!=': '\u2260', '==': '=' };
       return {
         rule: { id: 'logic_compare_standalone', category: 'logic' },
-        template: 'isolated_pill',
-        params: { prop: compNorm[compOpRaw] || compOpRaw, pillCategory: 'logic' }
+        template: 'logic_compare_lt',
+        params: { op: compNorm[compOpRaw] || compOpRaw }
       };
     }
 
@@ -1552,18 +1554,33 @@
         }
 
         if (params.prop) {
-          const pLower = String(params.prop).toLowerCase().trim();
+          const pLower = String(params.prop).toLowerCase().replace(/\s+/g, ' ').trim();
           const spritePropMap = {
             'vx': 'vx (velocity x)',
+            'vx velocity x': 'vx (velocity x)',
+            'velocity x': 'vx (velocity x)',
             'vy': 'vy (velocity y)',
+            'vy velocity y': 'vy (velocity y)',
+            'velocity y': 'vy (velocity y)',
+            'ax': 'ax (acceleration x)',
+            'ax acceleration x': 'ax (acceleration x)',
+            'ay': 'ay (acceleration y)',
+            'ay acceleration y': 'ay (acceleration y)',
             'fx': 'fx (friction x)',
+            'fx friction x': 'fx (friction x)',
             'fy': 'fy (friction y)',
+            'fy friction y': 'fy (friction y)',
             'sx': 'sx (scale x)',
+            'sx scale x': 'sx (scale x)',
             'sy': 'sy (scale y)',
+            'sy scale y': 'sy (scale y)',
             'rotation': 'rotation (degrees)',
             'degrees': 'rotation (degrees)',
+            'rotation degrees': 'rotation (degrees)',
             'radians': 'rotation (radians)',
-            'z': 'z (depth)'
+            'rotation radians': 'rotation (radians)',
+            'z': 'z (depth)',
+            'z depth': 'z (depth)'
           };
           if (spritePropMap[pLower]) params.prop = spritePropMap[pLower];
         }
@@ -2045,7 +2062,7 @@
   function isInstructionArea(el) {
     if (!el) return false;
     // Strictly match content area — NEVER match stepper, tabs, or navigation controls
-    return !!el.closest('app-step-information content, [data-instruction], article, .lesson-content, .token-target-area');
+    return !!el.closest(INSTRUCTION_AREA_SELECTOR);
   }
 
   function isTargetBelt() {
@@ -2072,7 +2089,7 @@
     if (!span || !data || !data.svg) return;
     const tokenText = span.getAttribute('data-token') || '';
     const isPlayIcon = (tokenText === '▶' || tokenText === '[▶]');
-    const blockParent = span.closest('p, li, div, app-step-information, article, .step, [data-instruction]') || span.parentElement;
+    const blockParent = span.closest('p, li, div, app-step-information, app-activity-requirements, app-activity-requirement-tab, app-activity-document-tab, article, .step, [data-instruction]') || span.parentElement;
 
     let proseLen = 0;
     if (blockParent) {
@@ -2564,7 +2581,7 @@
       injectStyles();
       ensureToggleButton();
       // Strictly query content containers only
-      const areas = document.querySelectorAll('app-step-information content, [data-instruction], article, .lesson-content, .token-target-area');
+      const areas = document.querySelectorAll(INSTRUCTION_AREA_SELECTOR);
       for (const area of areas) {
         healSplitTokens(area);
         const walker = document.createTreeWalker(area, NodeFilter.SHOW_TEXT, {
