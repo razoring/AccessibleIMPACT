@@ -1843,7 +1843,7 @@
     const iframeTop = iframe.getBoundingClientRect().top;
     const bottomTop = bottomBar.getBoundingClientRect().top;
     if (bottomTop <= 0) return;
-    const availH = Math.round(bottomTop - (iframeTop + lastSimBottomPx + 12));
+    const availH = Math.round(bottomTop - (iframeTop + lastSimBottomPx + 6));
     document.documentElement.style.setProperty('--aifx-tab-exact-h', Math.max(availH, 180) + 'px');
   }
 

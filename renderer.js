@@ -82,14 +82,24 @@
       if (!layoutEnabled || window.innerWidth < 992) return;
       const root = document.getElementById('root');
       if (root && (root.classList.contains('fullscreensim') || root.classList.contains('collapsedEditorTools'))) return;
-      const target = document.querySelector('#simulator .editor-sidebar .simtoolbar')
-        || document.querySelector('#simulator .editor-sidebar .simframe')
-        || document.querySelector('#boardview.headless-sim .simtoolbar')
+      const simFrame = document.querySelector('#simulator .editor-sidebar .simframe')
         || document.querySelector('#boardview.headless-sim .simframe');
-      if (!target) return;
-      const rect = target.getBoundingClientRect();
-      if (rect.height <= 0 || rect.bottom <= 60) return;
-      const bottomPx = Math.round(rect.bottom);
+      let bottomPx = 0;
+      if (simFrame) {
+        const rect = simFrame.getBoundingClientRect();
+        if (rect.height > 0 && rect.bottom > 60) {
+          // Stop just under the simulator screen (~64% down .simframe) so the drawer covers the console buttons & toolbar
+          bottomPx = Math.round(rect.top + rect.height * 0.64);
+        }
+      } else {
+        const target = document.querySelector('#simulator .editor-sidebar .simtoolbar')
+          || document.querySelector('#boardview.headless-sim .simtoolbar');
+        if (target) {
+          const rect = target.getBoundingClientRect();
+          if (rect.height > 0 && rect.bottom > 60) bottomPx = Math.round(rect.bottom);
+        }
+      }
+      if (!bottomPx) return;
       if (bottomPx === lastReportedBottom) return;
       lastReportedBottom = bottomPx;
       try {
