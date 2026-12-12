@@ -17,12 +17,32 @@
   }
 
   let mainWsRef = null;
+  let blocksInfoReadySince = 0;
+
+  function restoreRealMainWorkspace(B, fallbackMain) {
+    try {
+      const target = (mainWsRef && !mainWsRef.disposed) ? mainWsRef : fallbackMain;
+      if (B && target && target !== scratchWs && !target.disposed) {
+        if (B.common && typeof B.common.setMainWorkspace === 'function' && B.getMainWorkspace && B.getMainWorkspace() !== target) {
+          B.common.setMainWorkspace(target);
+        }
+        if (typeof B.mainWorkspace !== 'undefined' && B.mainWorkspace === scratchWs) {
+          B.mainWorkspace = target;
+        }
+      }
+    } catch (e) { }
+  }
 
   function isMakeCodeBlocksReady(B) {
     if (!B || !B.Blocks) return false;
+    // Never run while MakeCode is actively loading blocks, compiling extensions, or converting TS <-> Blocks
+    if (typeof document !== 'undefined' && document.querySelector('#blocksEditor .ui.active.dimmer, #root > .ui.active.dimmer, .ui.dimmer.modals .ui.active.loader')) {
+      return false;
+    }
     if (typeof window.pxt !== 'undefined' && window.pxt && window.pxt.blocks) {
       if (!window.pxt.blocks.cachedBlockInfo) return false;
-      if (!B.Blocks['toggleOnOff'] || !B.Blocks['sprites_create']) return false;
+      if (!B.Blocks['toggleOnOff'] || !B.Blocks['sprites_create'] || !B.Blocks['pxt-on-start']) return false;
+      if (!blocksInfoReadySince) blocksInfoReadySince = Date.now();
     }
     return true;
   }
@@ -37,10 +57,19 @@
     }
     const main = (mainWsRef && !mainWsRef.disposed) ? mainWsRef : null;
     if (!main) return null;
-    // Render on an isolated scratch workspace: creating/disposing hundreds of
-    // scratch blocks on the MAIN workspace corrupts pxt's flyout state
-    // (clearOldBlocks crash) and pollutes the user's variable map on first load.
-    const ws = getScratchWorkspace(B, main) || main;
+    // Wait until loadBlockly() has actually populated the user/starter blocks onto main
+    // (before delayLoadXml finishes, main has 0 top blocks). Allow 8s grace for intentionally empty workspaces.
+    try {
+      if (typeof main.getTopBlocks === 'function' && main.getTopBlocks(false).length === 0) {
+        if (!blocksInfoReadySince || (Date.now() - blocksInfoReadySince) < 8000) {
+          return null;
+        }
+      }
+    } catch (e) { }
+    // HARD FIREWALL: never fall back to `main` — touching `main` risks corrupting user/starter code.
+    const ws = getScratchWorkspace(B, main);
+    if (!ws || ws === main) return null;
+    restoreRealMainWorkspace(B, main);
     return { B, ws, main };
   }
 
@@ -107,7 +136,7 @@
   }
 
   function ensureVariable(ws, name) {
-    if (!ws) return null;
+    if (!ws || !scratchWs || ws !== scratchWs) return null;
     try {
       const vm = ws.getVariableMap ? ws.getVariableMap() : ws;
       let v = vm.getVariable ? vm.getVariable(name) : null;
@@ -1094,188 +1123,99 @@
     return null;
   }
 
-  // Ensure built-in extension blocks (e.g. Scroller) are defined in Blockly.Blocks
-  function ensureExtensionBlocks(B) {
-    if (!B || !B.Blocks || !isMakeCodeBlocksReady(B)) return;
-
-    if (!B.Blocks['scroller_scrollBackgroundWithCamera']) {
-      B.Blocks['scroller_scrollBackgroundWithCamera'] = {
-        init: function () {
-          this.setColour('#ff85a7');
-          this.appendDummyInput()
-            .appendField('scroll background with camera')
-            .appendField(new B.FieldDropdown([
-              ['only horizontally', 'OnlyHorizontal'],
+  // Ephemeral fallback block specs ONLY for optional extension packages not loaded in the student's project.
+  // CRITICAL: Never persist these on global Blockly.Blocks! MakeCode's injectBlocks/cleanBlocks/blockSymbol
+  // treats pre-existing keys on Blockly.Blocks as duplicate/builtin collisions and skips registering the real
+  // project blocks, which causes loadBlockly/compileAsync to wipe or drop user/Adventure/Quest code on load!
+  function getEphemeralExtensionDef(B, type) {
+    if (!B) return null;
+    switch (type) {
+      case 'scroller_scrollBackgroundWithCamera':
+        return {
+          init: function () {
+            this.setColour('#ff85a7');
+            this.appendDummyInput()
+              .appendField('scroll background with camera')
+              .appendField(new B.FieldDropdown([
+                ['only horizontally', 'OnlyHorizontal'],
+                ['only vertically', 'OnlyVertical'],
+                ['both directions', 'BothDirections']
+              ]), 'mode');
+            this.setPreviousStatement(true);
+            this.setNextStatement(true);
+          }
+        };
+      case 'scroller_setBackgroundScrollOffset':
+        return {
+          init: function () {
+            this.setColour('#ff85a7');
+            this.appendDummyInput()
+              .appendField('set background offset to')
+              .appendField('x')
+              .appendField(new B.FieldNumber(0), 'x')
+              .appendField('y')
+              .appendField(new B.FieldNumber(0), 'y');
+            this.setPreviousStatement(true);
+            this.setNextStatement(true);
+          }
+        };
+      case 'scroller_mode_bubble':
+        return {
+          init: function () {
+            this.setColour('#ff85a7');
+            this.appendDummyInput().appendField(new B.FieldDropdown([
               ['only vertically', 'OnlyVertical'],
-              ['both directions', 'BothDirections']
+              ['only horizontally', 'OnlyHorizontal']
             ]), 'mode');
-          this.setPreviousStatement(true);
-          this.setNextStatement(true);
-        }
-      };
-    }
-
-    if (!B.Blocks['scroller_setBackgroundScrollOffset']) {
-      B.Blocks['scroller_setBackgroundScrollOffset'] = {
-        init: function () {
-          this.setColour('#ff85a7');
-          this.appendDummyInput()
-            .appendField('set background offset to')
-            .appendField('x')
-            .appendField(new B.FieldNumber(0), 'x')
-            .appendField('y')
-            .appendField(new B.FieldNumber(0), 'y');
-          this.setPreviousStatement(true);
-          this.setNextStatement(true);
-        }
-      };
-    }
-
-    if (!B.Blocks['scroller_mode_bubble']) {
-      B.Blocks['scroller_mode_bubble'] = {
-        init: function () {
-          this.setColour('#ff85a7');
-          this.appendDummyInput().appendField(new B.FieldDropdown([
-            ['only vertically', 'OnlyVertical'],
-            ['only horizontally', 'OnlyHorizontal']
-          ]), 'mode');
-          this.setOutput(true);
-          this.setOutputShape(2); // ROUND
-        }
-      };
-    }
-
-    if (!B.Blocks['tileutil_createSpritesOnTiles']) {
-      B.Blocks['tileutil_createSpritesOnTiles'] = {
-        init: function () {
-          this.setColour('#4b6584');
-          this.appendDummyInput()
-            .appendField('on each')
-            .appendField(new B.FieldDropdown([
-              ['myTile', 'myTile'],
-              ['NPC 1', 'NPC 1'],
-              ['Item 1', 'Item 1'],
-              ['Door 1', 'Door 1']
-            ]), 'tile')
-            .appendField('tile create sprite with image')
-            .appendField(new B.FieldDropdown([
-              ['myImage', 'myImage']
-            ]), 'img')
-            .appendField('and kind')
-            .appendField(new B.FieldDropdown([
-              ['Player', 'SpriteKind.Player'],
-              ['Enemy', 'SpriteKind.Enemy'],
-              ['Food', 'SpriteKind.Food'],
-              ['Item', 'SpriteKind.Item'],
-              ['Projectile', 'SpriteKind.Projectile']
-            ]), 'kind');
-          this.setPreviousStatement(true);
-          this.setNextStatement(true);
-        }
-      };
-    }
-
-    if (!B.Blocks['tileutil_coverAllTiles']) {
-      B.Blocks['tileutil_coverAllTiles'] = {
-        init: function () {
-          this.setColour('#4b6584');
-          this.appendDummyInput()
-            .appendField('cover all')
-            .appendField(new B.FieldDropdown([
-              ['myTile', 'myTile'],
-              ['NPC 1', 'NPC 1'],
-              ['Item 1', 'Item 1']
-            ]), 'tile')
-            .appendField('tiles with')
-            .appendField(new B.FieldDropdown([
-              ['myTile', 'myTile']
-            ]), 'withTile');
-          this.setPreviousStatement(true);
-          this.setNextStatement(true);
-        }
-      };
-    }
-
-    if (!B.Blocks['function_definition']) {
-      B.Blocks['function_definition'] = {
-        init: function () {
-          this.setColour('#00aaaa');
-          this.appendDummyInput()
-            .appendField('function')
-            .appendField(new B.FieldTextInput('doSomething'), 'function_name');
-          this.appendStatementInput('STACK');
-          this.setInputsInline(true);
-        }
-      };
-    }
-
-    if (!B.Blocks['toggleWinLose']) {
-      B.Blocks['toggleWinLose'] = {
-        init: function () {
-          this.setColour('#52447c');
-          this.appendDummyInput()
-            .appendField(B.FieldToggle ? new B.FieldToggle('WIN') : new B.FieldCheckbox('TRUE'), 'BOOL');
-          this.setOutput(true, 'Boolean');
-          this.setOutputShape(1); // HEXAGONAL
-        }
-      };
-    }
-
-    if (!B.Blocks['animation_path']) {
-      B.Blocks['animation_path'] = {
-        init: function () {
-          this.setColour('#03aa74');
-          this.appendDummyInput()
-            .appendField(new B.FieldDropdown([
-              ['fly to center', 'fly to center'],
-              ['shake', 'shake'],
-              ['bounce', 'bounce'],
-              ['wave', 'wave'],
-              ['bobbing', 'bobbing']
-            ]), 'anim');
-          this.setOutput(true);
-          this.setOutputShape(2); // ROUND
-        }
-      };
-    }
-
-    if (!B.Blocks['toggleOnOff']) {
-      B.Blocks['toggleOnOff'] = {
-        init: function () {
-          this.setColour('#52447c');
-          this.appendDummyInput()
-            .appendField(B.FieldToggle ? new B.FieldToggle('OFF') : new B.FieldCheckbox('FALSE'), 'BOOL');
-          this.setOutput(true, 'Boolean');
-          this.setOutputShape(1); // HEXAGONAL
-        }
-      };
-    }
-
-    if (!B.Blocks['variables_get_reporter']) {
-      B.Blocks['variables_get_reporter'] = {
-        init: function () {
-          this.setColour('#ec3b59');
-          this.appendDummyInput()
-            .appendField(new B.FieldVariable('index'), 'VAR');
-          this.setOutput(true);
-          this.setOutputShape(2); // ROUND
-        }
-      };
-    }
-
-    if (B && B.Block && B.Block.prototype && !B.Block.prototype.__aifxShapeHooked) {
-      B.Block.prototype.__aifxShapeHooked = true;
-      const origInitSvg = B.Block.prototype.initSvg;
-      B.Block.prototype.initSvg = function () {
-        if (scratchWs && this.workspace === scratchWs && typeof this.setOutputShape === 'function') {
-          if (this.type === 'logic_boolean' || this.type === 'toggleWinLose' || this.type === 'toggleOnOff') {
-            this.setOutputShape(1);
-          } else if (this.type === 'math_number' || this.type === 'variables_get' || this.type === 'variables_get_reporter' || this.type === 'text') {
+            this.setOutput(true);
             this.setOutputShape(2);
           }
-        }
-        return origInitSvg.apply(this, arguments);
-      };
+        };
+      case 'tileutil_createSpritesOnTiles':
+        return {
+          init: function () {
+            this.setColour('#4b6584');
+            this.appendDummyInput()
+              .appendField('on each')
+              .appendField(new B.FieldDropdown([
+                ['myTile', 'myTile'],
+                ['NPC 1', 'NPC 1'],
+                ['Item 1', 'Item 1'],
+                ['Door 1', 'Door 1']
+              ]), 'tile')
+              .appendField('tile create sprite with image')
+              .appendField(new B.FieldDropdown([['myImage', 'myImage']]), 'img')
+              .appendField('and kind')
+              .appendField(new B.FieldDropdown([
+                ['Player', 'SpriteKind.Player'],
+                ['Enemy', 'SpriteKind.Enemy'],
+                ['Food', 'SpriteKind.Food'],
+                ['Item', 'SpriteKind.Item'],
+                ['Projectile', 'SpriteKind.Projectile']
+              ]), 'kind');
+            this.setPreviousStatement(true);
+            this.setNextStatement(true);
+          }
+        };
+      case 'tileutil_coverAllTiles':
+        return {
+          init: function () {
+            this.setColour('#4b6584');
+            this.appendDummyInput()
+              .appendField('cover all')
+              .appendField(new B.FieldDropdown([
+                ['myTile', 'myTile'],
+                ['NPC 1', 'NPC 1'],
+                ['Item 1', 'Item 1']
+              ]), 'tile')
+              .appendField('tiles with')
+              .appendField(new B.FieldDropdown([['myTile', 'myTile']]), 'withTile');
+            this.setPreviousStatement(true);
+            this.setNextStatement(true);
+          }
+        };
+      default:
+        return null;
     }
   }
 
@@ -3249,7 +3189,7 @@
   }
 
   function ensureVariable(ws, name) {
-    if (!ws) return null;
+    if (!ws || !scratchWs || ws !== scratchWs) return null;
     try {
       const vm = ws.getVariableMap ? ws.getVariableMap() : ws;
       let v = vm.getVariable ? vm.getVariable(name) : null;
@@ -3450,17 +3390,18 @@
       return renderToggleToken(rawText || type);
     }
     const tc = toolchain();
-    if (!tc || !tc.ws) return null;
+    if (!tc || !tc.ws || tc.ws !== scratchWs) return null;
+    let injectedTempType = null;
     try {
-      ensureExtensionBlocks(tc.B);
       if (type === 'gameOver2' && (!tc.B.Blocks || !tc.B.Blocks['gameOver2']) && (tc.B.Blocks && tc.B.Blocks['gameOver'])) {
         type = 'gameOver';
       }
-      // Fail fast when the block type isn't registered in this MakeCode instance
-      // (extension blocks load lazily). Returning null lets the overlay fall back
-      // to the static catalog template for this token instead of throwing.
-      if (!tc.B.Blocks || !Object.prototype.hasOwnProperty.call(tc.B.Blocks, type)) {
-        return null;
+      if (!tc.B.Blocks) return null;
+      if (!Object.prototype.hasOwnProperty.call(tc.B.Blocks, type)) {
+        const tempDef = getEphemeralExtensionDef(tc.B, type);
+        if (!tempDef) return null;
+        tc.B.Blocks[type] = tempDef;
+        injectedTempType = type;
       }
 
       let b = null;
@@ -3510,6 +3451,17 @@
           }
         }
 
+        const descendants = typeof b.getDescendants === 'function' ? b.getDescendants(false) : [b];
+        for (const node of descendants) {
+          if (node && typeof node.setOutputShape === 'function') {
+            if (node.type === 'logic_boolean' || node.type === 'toggleWinLose' || node.type === 'toggleOnOff') {
+              node.setOutputShape(1);
+            } else if (node.type === 'math_number' || node.type === 'variables_get' || node.type === 'variables_get_reporter' || node.type === 'text') {
+              node.setOutputShape(2);
+            }
+          }
+        }
+
         b.initSvg();
         b.render();
         return serializeBlock(b);
@@ -3520,6 +3472,11 @@
     } catch (e) {
       console.warn('[AIFX in-page] renderDynamicBlock error for', type, e);
       return null;
+    } finally {
+      if (injectedTempType && tc.B && tc.B.Blocks) {
+        delete tc.B.Blocks[injectedTempType];
+      }
+      restoreRealMainWorkspace(tc.B, tc.main);
     }
   }
 
@@ -4333,7 +4290,16 @@
     }
 
     if (match.custom) {
-      const res = match.custom(tokenText, tc ? tc.ws : null);
+      const eventsApi = tc.B && tc.B.Events;
+      const disableEvents = eventsApi && typeof eventsApi.disable === 'function' && typeof eventsApi.enable === 'function';
+      if (disableEvents) eventsApi.disable();
+      let res = null;
+      try {
+        res = match.custom(tokenText, (tc && tc.ws === scratchWs) ? tc.ws : null);
+      } finally {
+        if (disableEvents) eventsApi.enable();
+        restoreRealMainWorkspace(tc.B, tc.main);
+      }
       if (res && res.svg) {
         CACHE[tokenText] = res;
         return res;
