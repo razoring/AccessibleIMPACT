@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "AccessibleIMPACT",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Replaces verbose [block] instruction tokens with inline SVG clones of the actual MakeCode blocks.",
   "icons": {
     "16": "logo16.png",
