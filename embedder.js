@@ -16,21 +16,37 @@
     }
   }
 
+  let mainWsRef = null;
+
+  function isMakeCodeBlocksReady(B) {
+    if (!B || !B.Blocks) return false;
+    if (typeof window.pxt !== 'undefined' && window.pxt && window.pxt.blocks) {
+      if (!window.pxt.blocks.cachedBlockInfo) return false;
+      if (!B.Blocks['toggleOnOff'] || !B.Blocks['sprites_create']) return false;
+    }
+    return true;
+  }
+
   function toolchain() {
     const B = blockly();
     if (!B) return null;
-    const main = B.getMainWorkspace ? B.getMainWorkspace() : null;
+    if (!isMakeCodeBlocksReady(B)) return null;
+    const rawMain = B.getMainWorkspace ? B.getMainWorkspace() : null;
+    if (rawMain && rawMain !== scratchWs && !rawMain.disposed) {
+      mainWsRef = rawMain;
+    }
+    const main = (mainWsRef && !mainWsRef.disposed) ? mainWsRef : null;
     if (!main) return null;
     // Render on an isolated scratch workspace: creating/disposing hundreds of
     // scratch blocks on the MAIN workspace corrupts pxt's flyout state
     // (clearOldBlocks crash) and pollutes the user's variable map on first load.
     const ws = getScratchWorkspace(B, main) || main;
-    return { B, ws };
+    return { B, ws, main };
   }
 
   // Lazily-injected offscreen Blockly workspace used exclusively for rendering
   // token SVGs. Fully isolated from the main workspace: its own variable map,
-  // no toolbox, no flyout, never disposed.
+  // no toolbox, no flyout, no plugins, never disposed.
   // NOTE: deliberately toolbox-less. Attaching the main workspace's languageTree
   // here enables the toolbox-XML (domToBlock) render path, which produces
   // blocks with clipped/wrong geometry on this minimal workspace (blocks render
@@ -42,18 +58,28 @@
   function getScratchWorkspace(B, main) {
     if (scratchWs) return scratchWs;
     if (scratchFailed) return null;
+    const prevMain = B.getMainWorkspace ? B.getMainWorkspace() : main;
     try {
       scratchContainer = document.createElement('div');
       // Real size (not display:none) so getBBox() works; parked offscreen.
       scratchContainer.style.cssText = 'position:fixed;left:-10000px;top:-10000px;width:2400px;height:1600px;pointer-events:none;opacity:0;overflow:hidden;';
       (document.body || document.documentElement).appendChild(scratchContainer);
-      const options = Object.assign({}, main.options || {}, {
+      const srcOpts = (main && main.options) || {};
+      const options = {
+        renderer: srcOpts.renderer || 'pxt',
+        theme: srcOpts.theme || undefined,
+        rtl: !!srcOpts.RTL,
+        readOnly: false,
+        comments: false,
+        disable: false,
+        collapse: false,
         scrollbars: false,
         sounds: false,
         trashcan: false,
+        modalInputs: false,
         grid: { spacing: 0, length: 0, snap: false },
         zoom: { enabled: false, controls: false, wheel: false, startScale: 1, minScale: 1, maxScale: 1 }
-      });
+      };
       scratchWs = B.inject(scratchContainer, options);
       return scratchWs;
     } catch (e) {
@@ -63,6 +89,20 @@
       scratchWs = null;
       scratchFailed = true;
       return null;
+    } finally {
+      // B.inject() calls Blockly.common.setMainWorkspace(scratchWs); immediately restore
+      // the real MakeCode workspace so flyout/field helpers never target scratchWs.
+      try {
+        const restoreTarget = (prevMain && prevMain !== scratchWs && !prevMain.disposed) ? prevMain : main;
+        if (restoreTarget && restoreTarget !== scratchWs) {
+          if (B.common && typeof B.common.setMainWorkspace === 'function') {
+            B.common.setMainWorkspace(restoreTarget);
+          }
+          if (typeof B.mainWorkspace !== 'undefined' && B.mainWorkspace === scratchWs) {
+            B.mainWorkspace = restoreTarget;
+          }
+        }
+      } catch (e3) { }
     }
   }
 
@@ -1056,7 +1096,7 @@
 
   // Ensure built-in extension blocks (e.g. Scroller) are defined in Blockly.Blocks
   function ensureExtensionBlocks(B) {
-    if (!B || !B.Blocks) return;
+    if (!B || !B.Blocks || !isMakeCodeBlocksReady(B)) return;
 
     if (!B.Blocks['scroller_scrollBackgroundWithCamera']) {
       B.Blocks['scroller_scrollBackgroundWithCamera'] = {
@@ -1174,7 +1214,7 @@
         init: function () {
           this.setColour('#52447c');
           this.appendDummyInput()
-            .appendField(new B.FieldToggle ? new B.FieldToggle('WIN') : new B.FieldCheckbox('TRUE'), 'BOOL');
+            .appendField(B.FieldToggle ? new B.FieldToggle('WIN') : new B.FieldCheckbox('TRUE'), 'BOOL');
           this.setOutput(true, 'Boolean');
           this.setOutputShape(1); // HEXAGONAL
         }
@@ -1204,7 +1244,7 @@
         init: function () {
           this.setColour('#52447c');
           this.appendDummyInput()
-            .appendField(new B.FieldToggle ? new B.FieldToggle('OFF') : new B.FieldCheckbox('FALSE'), 'BOOL');
+            .appendField(B.FieldToggle ? new B.FieldToggle('OFF') : new B.FieldCheckbox('FALSE'), 'BOOL');
           this.setOutput(true, 'Boolean');
           this.setOutputShape(1); // HEXAGONAL
         }
@@ -1227,7 +1267,7 @@
       B.Block.prototype.__aifxShapeHooked = true;
       const origInitSvg = B.Block.prototype.initSvg;
       B.Block.prototype.initSvg = function () {
-        if (typeof this.setOutputShape === 'function') {
+        if (scratchWs && this.workspace === scratchWs && typeof this.setOutputShape === 'function') {
           if (this.type === 'logic_boolean' || this.type === 'toggleWinLose' || this.type === 'toggleOnOff') {
             this.setOutputShape(1);
           } else if (this.type === 'math_number' || this.type === 'variables_get' || this.type === 'variables_get_reporter' || this.type === 'text') {
@@ -3424,53 +3464,59 @@
       }
 
       let b = null;
-      const toolboxXml = findToolboxBlockXml(tc.ws, type);
-      if (toolboxXml && tc.B.Xml && tc.B.Xml.domToBlock) {
-        try {
-          b = tc.B.Xml.domToBlock(toolboxXml.cloneNode(true), tc.ws);
-        } catch (e) {
-          b = null;
+      const eventsApi = tc.B.Events;
+      const disableEvents = eventsApi && typeof eventsApi.disable === 'function' && typeof eventsApi.enable === 'function';
+      if (disableEvents) eventsApi.disable();
+      try {
+        const toolboxXml = findToolboxBlockXml(tc.ws, type);
+        if (toolboxXml && tc.B.Xml && tc.B.Xml.domToBlock) {
+          try {
+            b = tc.B.Xml.domToBlock(toolboxXml.cloneNode(true), tc.ws);
+          } catch (e) {
+            b = null;
+          }
         }
-      }
-      if (!b) {
-        b = tc.ws.newBlock(type);
-      }
-      if (!b) return null;
+        if (!b) {
+          b = tc.ws.newBlock(type);
+        }
+        if (!b) return null;
 
-      if (type === 'controls_if' || type === 'controls_if_else') {
-        b.setColour('#45aaf2');
-        if (b.inputList) {
-          for (const inp of b.inputList) {
-            for (const f of inp.fieldRow) {
-              if (f && f.getText && f.getText().trim().toLowerCase() === 'do' && f.setValue) {
-                f.setValue('then');
+        if (type === 'controls_if' || type === 'controls_if_else') {
+          b.setColour('#45aaf2');
+          if (b.inputList) {
+            for (const inp of b.inputList) {
+              for (const f of inp.fieldRow) {
+                if (f && f.getText && f.getText().trim().toLowerCase() === 'do' && f.setValue) {
+                  f.setValue('then');
+                }
               }
             }
           }
         }
-      }
 
-      if (mutator) mutator(b, tc.ws, rawText);
-      populateDefaultShadows(b, tc.ws, tc.B, rawText);
+        if (mutator) mutator(b, tc.ws, rawText);
+        populateDefaultShadows(b, tc.ws, tc.B, rawText);
 
-      if (type === 'controls_if' || type === 'controls_if_else') {
-        b.setColour('#45aaf2');
-        if (b.inputList) {
-          for (const inp of b.inputList) {
-            for (const f of inp.fieldRow) {
-              if (f && f.getText && f.getText().trim().toLowerCase() === 'do' && f.setValue) {
-                f.setValue('then');
+        if (type === 'controls_if' || type === 'controls_if_else') {
+          b.setColour('#45aaf2');
+          if (b.inputList) {
+            for (const inp of b.inputList) {
+              for (const f of inp.fieldRow) {
+                if (f && f.getText && f.getText().trim().toLowerCase() === 'do' && f.setValue) {
+                  f.setValue('then');
+                }
               }
             }
           }
         }
-      }
 
-      b.initSvg();
-      b.render();
-      const res = serializeBlock(b);
-      b.dispose();
-      return res;
+        b.initSvg();
+        b.render();
+        return serializeBlock(b);
+      } finally {
+        try { if (b) b.dispose(false); } catch (e2) { }
+        if (disableEvents) eventsApi.enable();
+      }
     } catch (e) {
       console.warn('[AIFX in-page] renderDynamicBlock error for', type, e);
       return null;
@@ -3482,32 +3528,41 @@
     const entries = [];
     if (!B || !B.Blocks) return entries;
 
-    for (const type of Object.keys(B.Blocks)) {
-      try {
-        const b = ws.newBlock(type);
-        const texts = [];
-        if (b.inputList) {
-          for (const input of b.inputList) {
-            for (const field of input.fieldRow) {
-              const val = field.getText ? field.getText() : (field.getValue ? field.getValue() : '');
-              if (val) texts.push(val);
+    const eventsApi = B.Events;
+    const disableEvents = eventsApi && typeof eventsApi.disable === 'function' && typeof eventsApi.enable === 'function';
+    if (disableEvents) eventsApi.disable();
+    try {
+      for (const type of Object.keys(B.Blocks)) {
+        let b = null;
+        try {
+          b = ws.newBlock(type);
+          const texts = [];
+          if (b.inputList) {
+            for (const input of b.inputList) {
+              for (const field of input.fieldRow) {
+                const val = field.getText ? field.getText() : (field.getValue ? field.getValue() : '');
+                if (val) texts.push(val);
+              }
             }
           }
+          const fullText = texts.join(' ');
+          if (fullText) {
+            entries.push({
+              type,
+              rawText: fullText,
+              normText: normalize(fullText),
+              words: wordTokens(fullText),
+              bigrams: charBigrams(fullText)
+            });
+          }
+        } catch (e) {
+          // Skip blocks that fail parameterless init
+        } finally {
+          try { if (b) b.dispose(false); } catch (e2) { }
         }
-        b.dispose();
-        const fullText = texts.join(' ');
-        if (fullText) {
-          entries.push({
-            type,
-            rawText: fullText,
-            normText: normalize(fullText),
-            words: wordTokens(fullText),
-            bigrams: charBigrams(fullText)
-          });
-        }
-      } catch (e) {
-        // Skip blocks that fail parameterless init
       }
+    } finally {
+      if (disableEvents) eventsApi.enable();
     }
     catalogCache = entries;
     return catalogCache;
@@ -4297,7 +4352,8 @@
   function resizeMainWorkspace() {
     try {
       const B = blockly();
-      const main = B && B.getMainWorkspace ? B.getMainWorkspace() : null;
+      const rawMain = B && B.getMainWorkspace ? B.getMainWorkspace() : null;
+      const main = (mainWsRef && !mainWsRef.disposed) ? mainWsRef : ((rawMain && rawMain !== scratchWs) ? rawMain : null);
       if (B && B.svgResize && main) B.svgResize(main);
       window.dispatchEvent(new Event('resize'));
     } catch (e) { }
